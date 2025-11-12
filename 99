@@ -1,0 +1,849 @@
+import React, { useState } from 'react';
+import { 
+    Home, Dumbbell, Zap, Scan, User, Goal, TrendingUp, Droplet, Clock, HardHat, ChevronsRight, Camera, Barcode, BookOpen, 
+    ChevronLeft, CheckCircle, Heart, Footprints, Calendar, Clock3, MapPin, Cloudy, List, LineChart, Sun
+} from 'lucide-react';
+
+// --- Global Data/Mocking ---
+
+const WORKOUT_CATEGORIES = ['Legs', 'Arms', 'Abs', 'Chest', 'Full Body', 'Yoga'];
+const WORKOUT_DIFFICULTIES = ['Beginner', 'Intermediate', 'Pro'];
+const WORKOUT_PLANS = [30, 60, 90]; 
+
+const generateDayData = (days, difficulty) => {
+    let baseMin = difficulty === 'Beginner' ? 4 : difficulty === 'Intermediate' ? 10 : 18;
+    return Array.from({ length: days }, (_, i) => ({
+        day: i + 1,
+        duration: `${Math.floor(baseMin + (i * 0.4))} min`,
+        completed: i < (days * 0.15), // Mock progress
+    }));
+};
+
+const EXERCISES_MOCK = [
+    { name: "Jump Squats", reps: "15 reps", rest: "30s", demoUrl: "https://placehold.co/120x80/1a1a1a/cc0000?text=DEMO" },
+    { name: "Reverse Lunges", reps: "20 reps (10/leg)", rest: "30s", demoUrl: "https://placehold.co/120x80/1a1a1a/cc0000?text=DEMO" },
+    { name: "Calf Raises", reps: "25 reps", rest: "45s", demoUrl: "https://placehold.co/120x80/1a1a1a/cc0000?text=DEMO" },
+    { name: "Glute Bridge", reps: "1 min timer", rest: "60s", demoUrl: "https://placehold.co/120x80/1a1a1a/cc0000?text=DEMO" },
+];
+
+const RUN_HISTORY_MOCK = [
+    { date: "Oct 28, 2025", distance: "5.2 km", duration: "35:12", start: "6:00 AM", end: "6:35 AM" },
+    { date: "Oct 25, 2025", distance: "3.0 km", duration: "20:05", start: "7:15 AM", end: "7:35 AM" },
+];
+
+const MONTHLY_CALENDAR_MOCK = [1, 2, 4, 6, 8, 9, 11, 13, 15, 16, 18, 20, 22, 25, 26, 28, 30];
+
+const WATER_HISTORY_MOCK = [
+    { date: "Yesterday", goal: 2500, intake: 2100 },
+    { date: "Oct 30", goal: 2500, intake: 2500 },
+    { date: "Oct 29", goal: 2500, intake: 1800 },
+];
+
+// --- Tailwind Configuration (Simulating Mobile Theme) ---
+
+const tailwindConfig = {
+    theme: {
+        extend: {
+            colors: {
+                'black-bg': '#0D0D0D', // Darkest background
+                'card-dark': '#1A1A1A', // Card surface
+                'accent-red': '#cc0000', // Workout
+                'accent-sky': '#00bfff', // Water/Analytics (Updated for blue)
+                'accent-lime': '#7fff00', // Steps/Run
+                'accent-amber': '#ffbf00', // Scanner
+                'text-white': '#fcfcfc',
+                'text-gray': '#a3a3a3',
+            },
+            fontFamily: {
+                sans: ['Inter', 'sans-serif'],
+            },
+        }
+    }
+};
+
+if (typeof tailwind !== 'undefined') {
+    tailwind.config = tailwindConfig;
+}
+
+
+// --- Utility Components ---
+
+const CircularProgress = ({ current, max, color, size = 'h-40 w-40', textSize = 'text-4xl', suffix = '' }) => {
+    const radius = 45;
+    const circumference = 2 * Math.PI * radius;
+    const progress = Math.min(current / max, 1);
+    const offset = circumference * (1 - progress);
+    // Note: Tailwind dynamically generates classes, so we must use fixed colors here or rely on the theme mapping
+    const progressColor = color === 'accent-sky' ? '#00bfff' : color === 'accent-lime' ? '#7fff00' : '#fcfcfc';
+
+    return (
+        <div className={`relative ${size}`}>
+            <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                {/* Track */}
+                <circle className="text-card-dark stroke-current" strokeWidth="6" fill="transparent" r={radius} cx="50" cy="50" />
+                {/* Progress Ring */}
+                <circle
+                    className="stroke-current transition-all duration-700"
+                    style={{ 
+                        stroke: progressColor,
+                        strokeDasharray: circumference,
+                        strokeDashoffset: offset
+                    }}
+                    strokeWidth="6"
+                    fill="transparent"
+                    r={radius}
+                    cx="50"
+                    cy="50"
+                    strokeLinecap="round"
+                />
+            </svg>
+            {/* Value Text */}
+            <div className="absolute inset-0 flex flex-col justify-center items-center">
+                <span className={`${textSize} font-extrabold text-text-white leading-none`}>{current.toLocaleString()}{suffix}</span>
+                <span className="text-sm text-text-gray mt-1">/ {max.toLocaleString()}</span>
+            </div>
+        </div>
+    );
+};
+
+const Header = ({ title, onBack }) => (
+    <header className="sticky top-0 z-20 p-4 bg-black-bg/95 backdrop-blur-sm border-b border-gray-900 flex items-center shadow-lg">
+        {onBack && (
+            <button onClick={onBack} className="text-text-white p-2 rounded-full hover:bg-card-dark transition mr-2 active:scale-95">
+                <ChevronLeft className="w-6 h-6" />
+            </button>
+        )}
+        <h1 className={`text-2xl font-extrabold text-text-white transition-all duration-300 ${!onBack ? 'text-center w-full' : 'text-left'}`}>{title}</h1>
+    </header>
+);
+
+// --- WATER TRACKER SECTION COMPONENTS (SKY BLUE) ---
+
+const WaterIntakeTracker = ({ currentIntake, dailyGoal, addWater }) => {
+    const fillPercentage = Math.min((currentIntake / dailyGoal) * 100, 100);
+    const glasses = Math.ceil(currentIntake / 250);
+    const goalGlasses = Math.ceil(dailyGoal / 250);
+
+    return (
+        <div className="p-4 flex flex-col items-center space-y-6">
+            
+            {/* Goal Tracker */}
+            <div className="bg-card-dark p-3 rounded-xl w-full text-center border-l-4 border-accent-sky shadow-md">
+                <p className="text-xl font-extrabold text-text-white">Daily Goal: {dailyGoal} ml</p>
+                <p className="text-sm text-text-gray mt-1">
+                    You've had <span className="text-accent-sky font-bold">{glasses} of {goalGlasses} glasses</span> today.
+                </p>
+            </div>
+
+            {/* Water Container Display */}
+            <div className="relative w-64 h-64 bg-card-dark rounded-full border-4 border-gray-800 shadow-xl overflow-hidden">
+                
+                {/* Water Fill Simulation */}
+                <div 
+                    className="absolute inset-x-0 bottom-0 bg-accent-sky/70 transition-all duration-1000 ease-out"
+                    style={{ height: `${fillPercentage}%`, opacity: fillPercentage > 0 ? 1 : 0 }}
+                >
+                    {/* Placeholder for Water Animation/Texture */}
+                    <div className="absolute inset-x-0 top-[-2px] h-2 bg-accent-sky rounded-t-full shadow-lg" title="// Add water fill animation here"></div>
+                </div>
+
+                {/* Content Overlay */}
+                <div className="absolute inset-0 flex flex-col justify-center items-center text-center">
+                    {/* Water Icon Placeholder */}
+                    <Droplet className="w-12 h-12 text-text-white mb-2 opacity-80" title="// Add water logo or image here" />
+                    <p className="text-4xl font-extrabold text-text-white leading-none">
+                        {Math.floor(currentIntake / 1000)}
+                        <span className="text-xl font-semibold">.{Math.floor((currentIntake % 1000) / 100)} L</span>
+                    </p>
+                    <p className="text-lg text-text-gray mt-1">({fillPercentage.toFixed(0)}% Complete)</p>
+                </div>
+            </div>
+
+            {/* Drink Button */}
+            <button 
+                onClick={() => addWater(250)}
+                className="w-full max-w-sm bg-accent-sky text-black-bg py-4 rounded-xl text-xl font-extrabold shadow-2xl shadow-accent-sky/30 hover:opacity-90 transition active:scale-[0.98] transform flex items-center justify-center"
+            >
+                <Droplet className="w-6 h-6 mr-3" /> Drink 250 ml
+            </button>
+        </div>
+    );
+};
+
+const WaterHistory = ({ viewMode, setViewMode }) => {
+    const timeRanges = ['Daily', 'Weekly', 'Monthly'];
+    
+    return (
+        <div className="p-4 space-y-4">
+            <h3 className="text-2xl font-extrabold text-accent-sky">Intake History</h3>
+            
+            <div className="flex justify-around bg-gray-900 p-1 rounded-full mb-4 shadow-inner">
+                {timeRanges.map(range => (
+                    <button
+                        key={range}
+                        onClick={() => setViewMode(range.toLowerCase())}
+                        className={`px-4 py-2 rounded-full text-sm font-bold transition active:scale-[0.98] 
+                            ${viewMode === range.toLowerCase() ? 'bg-accent-sky text-black-bg shadow-lg' : 'text-text-gray hover:bg-gray-800'}`}
+                    >
+                        {range}
+                    </button>
+                ))}
+            </div>
+
+            {/* History Content */}
+            <div className="space-y-3">
+                {viewMode === 'daily' && (
+                    WATER_HISTORY_MOCK.map((day, index) => (
+                        <div key={index} className="bg-card-dark p-4 rounded-xl flex justify-between items-center border border-gray-700 shadow-md">
+                            <div>
+                                <p className="text-lg font-semibold text-text-white">{day.date}</p>
+                                <p className="text-sm text-text-gray">Goal: {day.goal} ml</p>
+                            </div>
+                            <div className="text-right">
+                                <p className={`text-xl font-extrabold ${day.intake >= day.goal ? 'text-accent-sky' : 'text-text-gray'}`}>
+                                    {day.intake} ml
+                                </p>
+                                <p className="text-xs text-text-gray">{day.intake >= day.goal ? 'Goal Met!' : 'Below Goal'}</p>
+                            </div>
+                        </div>
+                    ))
+                )}
+
+                {viewMode === 'weekly' && (
+                    <div className="bg-card-dark p-4 rounded-xl text-center border border-gray-700">
+                        <LineChart className="w-full h-16 text-accent-sky opacity-70" />
+                        <p className="text-lg font-semibold text-text-white mt-2">Week of Oct 21</p>
+                        <p className="text-3xl font-extrabold text-accent-sky">15.4 L</p>
+                        <p className="text-sm text-text-gray">Average: 2.2 L/day</p>
+                    </div>
+                )}
+                
+                {viewMode === 'monthly' && (
+                    <div className="bg-card-dark p-4 rounded-xl text-center border border-gray-700">
+                        <List className="w-full h-16 text-accent-sky opacity-70" />
+                        <p className="text-lg font-semibold text-text-white mt-2">October Summary</p>
+                        <p className="text-3xl font-extrabold text-accent-sky">65.1 L</p>
+                        <p className="text-sm text-text-gray">Met Goal 21/31 Days</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+
+const WaterScreen = () => {
+    // State to manage water intake (in ml)
+    const [currentIntake, setCurrentIntake] = useState(1000); // Start with 1000ml mock
+    const dailyGoal = 2500; // 2500 ml
+    const [historyView, setHistoryView] = useState('daily');
+    const [mode, setMode] = useState('tracker'); // 'tracker' or 'history'
+
+    const addWater = (amount) => {
+        setCurrentIntake(prev => prev + amount);
+    };
+
+    return (
+        <div className="h-full">
+            <Header title="Water Tracker" />
+            
+            {/* Mode Switcher (Tracker / History) */}
+            <div className="flex justify-around items-center bg-card-dark p-2 border-b border-gray-800 shadow-inner">
+                <button 
+                    onClick={() => setMode('tracker')}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition active:scale-95 ${mode === 'tracker' ? 'bg-accent-sky text-black-bg shadow-md' : 'text-text-gray'}`}
+                >
+                    <Droplet className="inline h-4 w-4 mr-1" /> Tracker
+                </button>
+                <button 
+                    onClick={() => setMode('history')}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition active:scale-95 ${mode === 'history' ? 'bg-accent-sky text-black-bg shadow-md' : 'text-text-gray'}`}
+                >
+                    <List className="inline h-4 w-4 mr-1" /> History
+                </button>
+            </div>
+
+            {/* Main Content */}
+            <main className="pb-4">
+                {mode === 'tracker' ? (
+                    <WaterIntakeTracker currentIntake={currentIntake} dailyGoal={dailyGoal} addWater={addWater} />
+                ) : (
+                    <WaterHistory viewMode={historyView} setViewMode={setHistoryView} />
+                )}
+            </main>
+        </div>
+    );
+};
+
+
+// --- WORKOUT SECTION COMPONENTS (RED/BLACK) ---
+// (Components remain the same as previous response, excluding the main WorkoutScreen for brevity)
+
+const WorkoutDetailPage = ({ category, difficulty, plan, day }) => (
+    <div className="p-4 space-y-6">
+        <div className="bg-card-dark p-4 rounded-xl border border-gray-700 shadow-md">
+            <h3 className="text-2xl font-extrabold text-accent-red">Day {day} Workout</h3>
+            <p className="text-sm text-text-gray">{difficulty} {category} - {plan} Day Plan</p>
+        </div>
+
+        <div className="space-y-4">
+            {EXERCISES_MOCK.map((exercise, index) => (
+                <div key={index} className="bg-card-dark p-4 rounded-xl flex items-center justify-between shadow-lg border-l-4 border-gray-700">
+                    <div className="flex items-center space-x-4">
+                        
+                        {/* * WORKOUT ANIMATION / VIDEO PLACEHOLDER */}
+                        <img 
+                            src={exercise.demoUrl} 
+                            alt="Exercise Demo Placeholder" 
+                            className="w-24 h-16 rounded-lg object-cover border-2 border-accent-red" 
+                            title="// Add workout animation here"
+                        />
+
+                        <div>
+                            <p className="text-lg font-bold text-text-white">{exercise.name}</p>
+                            <p className="text-sm text-text-gray">Sets/Reps: <span className="text-accent-red font-semibold">{exercise.reps}</span></p>
+                            <p className="text-xs text-text-gray">Rest: {exercise.rest}</p>
+                        </div>
+                    </div>
+                    <button className="text-text-gray hover:text-accent-red transition active:scale-95">
+                        <Heart className="w-5 h-5" />
+                    </button>
+                </div>
+            ))}
+        </div>
+
+        <button className="w-full bg-accent-red text-black-bg py-4 rounded-xl text-xl font-extrabold shadow-2xl hover:opacity-90 transition active:scale-[0.99] transform">
+            Start Day {day} (Total Time: 25 min)
+        </button>
+    </div>
+);
+
+const WorkoutCategoriesScreen = ({ setWorkoutNav }) => (
+    <div className="p-4 space-y-4">
+        <div className="grid grid-cols-2 gap-4">
+            {WORKOUT_CATEGORIES.map((category) => (
+                <div 
+                    key={category}
+                    onClick={() => setWorkoutNav({ view: 'difficulty', category, difficulty: null, plan: null, day: null })}
+                    className="bg-card-dark p-4 rounded-xl flex flex-col items-center justify-center cursor-pointer border-l-4 border-accent-red hover:bg-gray-800 transition shadow-lg h-36 active:scale-[0.98]"
+                >
+                    <Dumbbell className="w-8 h-8 text-accent-red mb-2" />
+                    <p className="text-lg font-bold text-text-white text-center">{category}</p>
+                    <p className="text-xs text-text-gray mt-1">Select Level & Plan</p>
+                </div>
+            ))}
+        </div>
+    </div>
+);
+
+const WorkoutDifficultyScreen = ({ category, setWorkoutNav }) => (
+    <div className="p-4 space-y-6">
+        <h3 className="text-xl font-bold text-text-white border-b border-gray-800 pb-2">{category} Focus - Select Level</h3>
+        <div className="space-y-4">
+            {WORKOUT_DIFFICULTIES.map((difficulty) => {
+                const accent = difficulty === 'Pro' ? 'accent-red' : difficulty === 'Beginner' ? 'accent-lime' : 'accent-amber';
+                return (
+                    <div 
+                        key={difficulty}
+                        onClick={() => setWorkoutNav(prev => ({ ...prev, view: 'plans', difficulty }))}
+                        className={`bg-card-dark p-4 rounded-xl flex items-center justify-between cursor-pointer border-l-4 border-${accent} hover:bg-gray-800 transition shadow-md active:scale-[0.99]`}
+                    >
+                        <div className="flex items-center space-x-3">
+                            <HardHat className={`w-6 h-6 text-${accent}`} />
+                            <div>
+                                <p className="text-lg font-bold text-text-white">{difficulty}</p>
+                                <p className="text-xs text-text-gray">3 structured challenge plans</p>
+                            </div>
+                        </div>
+                        <ChevronsRight className="w-5 h-5 text-text-gray" />
+                    </div>
+                );
+            })}
+        </div>
+    </div>
+);
+
+const WorkoutPlanScreen = ({ category, difficulty, setWorkoutNav }) => (
+    <div className="p-4 space-y-6">
+        <h3 className="text-xl font-bold text-text-white border-b border-gray-800 pb-2">{category} - {difficulty} Plans</h3>
+        
+        <div className="grid grid-cols-3 gap-3">
+            {WORKOUT_PLANS.map((days) => (
+                <div 
+                    key={days}
+                    onClick={() => setWorkoutNav(prev => ({ ...prev, view: 'days', plan: days }))}
+                    className="bg-card-dark p-3 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-gray-800 transition shadow-lg border border-gray-700 aspect-square active:scale-[0.98]"
+                >
+                    <Clock className="w-6 h-6 text-accent-red mb-1" />
+                    <p className="text-3xl font-extrabold text-accent-red">{days}</p>
+                    <p className="text-sm text-text-gray mt-1">Day Challenge</p>
+                </div>
+            ))}
+        </div>
+
+        <div className="bg-card-dark p-4 rounded-xl border border-gray-700">
+            <h4 className="text-lg font-semibold text-text-white">Current Progress</h4>
+            <div className="w-full bg-gray-800 rounded-full h-2.5 mt-2">
+                <div className="bg-accent-red h-2.5 rounded-full transition-all duration-700" style={{ width: '15%' }}></div>
+            </div>
+            <p className="text-xs text-text-gray mt-1">You are 15% complete with your current plan.</p>
+        </div>
+    </div>
+);
+
+const WorkoutDayList = ({ category, difficulty, plan, setWorkoutNav }) => {
+    const dayData = generateDayData(plan, difficulty);
+    const completedDays = dayData.filter(d => d.completed).length;
+
+    return (
+        <div className="p-4 space-y-4">
+            <div className="bg-card-dark p-4 rounded-xl border border-gray-700 text-center shadow-md">
+                <p className="text-xl font-extrabold text-text-white">{category} {plan} Day Challenge</p>
+                <p className="text-sm text-accent-red font-semibold">{difficulty} Level</p>
+                <p className="text-xs text-text-gray mt-2">Completed {completedDays} / {plan} days</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto">
+                {dayData.map((dayItem) => (
+                    <div
+                        key={dayItem.day}
+                        onClick={() => setWorkoutNav(prev => ({ ...prev, view: 'detail', day: dayItem.day }))}
+                        className={`p-3 rounded-xl flex flex-col justify-between cursor-pointer transition active:scale-[0.98] 
+                            ${dayItem.completed ? 'bg-accent-red/20 border border-accent-red' : 'bg-card-dark border border-gray-700 hover:bg-gray-800'}
+                            shadow-md`}
+                    >
+                        <div className="flex justify-between items-center">
+                            <p className="text-lg font-bold text-text-white">Day {dayItem.day}</p>
+                            {dayItem.completed && <CheckCircle className="w-5 h-5 text-accent-red" />}
+                        </div>
+                        <p className="text-sm text-text-gray mt-1">{dayItem.duration}</p>
+                        <button className={`w-full mt-2 py-1 rounded-lg text-sm font-semibold 
+                            ${dayItem.completed ? 'bg-gray-700 text-text-gray' : 'bg-accent-red text-black-bg hover:opacity-90 active:scale-[0.95]'}`}
+                            disabled={dayItem.completed}
+                            onClick={(e) => { e.stopPropagation(); if(!dayItem.completed) setWorkoutNav(prev => ({ ...prev, view: 'detail', day: dayItem.day })); }}
+                        >
+                            {dayItem.completed ? 'Completed' : 'Start Workout'}
+                        </button>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+const WorkoutScreen = () => {
+    const [workoutNav, setWorkoutNav] = useState({ view: 'categories', category: null, difficulty: null, plan: null, day: null });
+
+    const renderWorkoutContent = () => {
+        switch (workoutNav.view) {
+            case 'difficulty':
+                return <WorkoutDifficultyScreen category={workoutNav.category} setWorkoutNav={setWorkoutNav} />;
+            case 'plans':
+                return <WorkoutPlanScreen category={workoutNav.category} difficulty={workoutNav.difficulty} setWorkoutNav={setWorkoutNav} />;
+            case 'days':
+                return <WorkoutDayList {...workoutNav} setWorkoutNav={setWorkoutNav} />;
+            case 'detail':
+                return <WorkoutDetailPage {...workoutNav} />;
+            case 'categories':
+            default:
+                return <WorkoutCategoriesScreen setWorkoutNav={setWorkoutNav} />;
+        }
+    };
+
+    const handleBack = () => {
+        if (workoutNav.view === 'difficulty') setWorkoutNav({ view: 'categories', category: null, difficulty: null, plan: null, day: null });
+        else if (workoutNav.view === 'plans') setWorkoutNav(prev => ({ ...prev, view: 'difficulty', plan: null, day: null }));
+        else if (workoutNav.view === 'days') setWorkoutNav(prev => ({ ...prev, view: 'plans', day: null }));
+        else if (workoutNav.view === 'detail') setWorkoutNav(prev => ({ ...prev, view: 'days', day: null }));
+    };
+
+    return (
+        <div className="h-full">
+            <Header title="Workout Library" onBack={workoutNav.view !== 'categories' ? handleBack : null} />
+            <main className="pb-4">{renderWorkoutContent()}</main>
+        </div>
+    );
+};
+
+
+// --- RUNNING / STEP COUNTER SECTION COMPONENTS (LIME/WHITE) ---
+
+/**
+ * Live Running Tracker Screen (Includes Placeholder for Map)
+ */
+const LiveTrackerScreen = ({ setRunNav }) => (
+    <div className="p-4 space-y-6">
+        <h3 className="text-2xl font-extrabold text-accent-lime border-b border-gray-800 pb-2">Live Run Tracking</h3>
+
+        {/* Start Now Button */}
+        <button className="w-full bg-accent-lime text-black-bg py-4 rounded-xl text-xl font-extrabold shadow-2xl hover:bg-lime-500 transition transform active:scale-[0.99]">
+            Start Run Now!
+        </button>
+
+        {/* * LIVE MAP PLACEHOLDER */}
+        <div className="h-64 bg-card-dark rounded-xl shadow-inner flex items-center justify-center border-4 border-accent-lime/50 overflow-hidden relative" title="// Add map here">
+            <MapPin className="w-10 h-10 text-accent-lime mb-2 opacity-70" />
+            <div className="text-center absolute">
+                <p className="text-accent-lime font-bold text-lg">GPS Ready (Live Map/Trail)</p>
+                <p className="text-sm text-text-gray">Real-time location and path displayed here.</p>
+            </div>
+        </div>
+
+        {/* Live Stats */}
+        <h4 className="text-xl font-bold text-text-white pt-4">Live Stats</h4>
+        <div className="grid grid-cols-2 gap-4">
+            {['Distance (km)', 'Time Elapsed', 'Pace (min/km)', 'Calories (cal)'].map((stat, index) => (
+                <div key={index} className="bg-card-dark p-3 rounded-lg border border-gray-800 shadow-md">
+                    <p className="text-xs text-text-gray mb-1">{stat.split(' ')[0]}</p>
+                    <p className="text-2xl font-bold text-text-white">
+                        {index === 0 ? '0.00' : index === 1 ? '00:00' : index === 2 ? '0.00' : '0'}
+                        <span className="text-sm text-text-gray ml-1">{stat.split(/[()]/)[1]}</span>
+                    </p>
+                </div>
+            ))}
+        </div>
+    </div>
+);
+
+const HistoryCalendar = ({ activeDays, color }) => {
+    const daysInMonth = 31;
+    const today = new Date().getDate();
+
+    return (
+        <div className="p-4 bg-card-dark rounded-xl border border-gray-700 shadow-md">
+            <div className="flex justify-between items-center mb-4">
+                <h4 className="text-lg font-semibold text-text-white">October 2025</h4>
+                <Calendar className={`w-5 h-5 text-${color}`} />
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+                {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(day => (
+                    <span key={day} className="text-center text-xs font-semibold text-text-gray">{day}</span>
+                ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1 mt-2">
+                {Array.from({ length: 1 }).map((_, i) => <div key={`empty-${i}`} className="h-6"></div>)}
+                {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(day => {
+                    const isActive = activeDays.includes(day);
+                    const isToday = day === today;
+                    return (
+                        <div 
+                            key={day} 
+                            className={`h-8 w-8 rounded-full flex items-center justify-center text-sm font-bold transition cursor-pointer 
+                                ${isActive ? `bg-${color} text-black-bg shadow-md` : 'bg-gray-800 text-text-gray'}
+                                ${isToday ? `ring-2 ring-offset-2 ring-offset-black-bg ring-${color}` : ''}
+                                active:scale-[0.9]`}
+                        >
+                            {day}
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+};
+
+const RunHistoryScreen = ({ historyTimeRange, setRunNav }) => {
+    const timeRanges = [{ label: '28 Days', value: 28 }, { label: '90 Days', value: 90 }, { label: '365 Days', value: 365 }];
+    
+    return (
+        <div className="p-4 space-y-6">
+            <h3 className="text-2xl font-extrabold text-accent-lime">Run History</h3>
+            
+            <div className="flex justify-center space-x-2 bg-gray-900 p-1 rounded-full mb-4 shadow-inner">
+                {timeRanges.map(range => (
+                    <button
+                        key={range.value}
+                        onClick={() => setRunNav(prev => ({ ...prev, historyTimeRange: range.value }))}
+                        className={`px-3 py-1 rounded-full text-sm font-semibold transition active:scale-[0.98] 
+                            ${historyTimeRange === range.value ? 'bg-accent-lime text-black-bg shadow-lg' : 'text-text-gray hover:bg-gray-800'}`}
+                    >
+                        {range.label}
+                    </button>
+                ))}
+            </div>
+
+            <HistoryCalendar activeDays={MONTHLY_CALENDAR_MOCK} color="accent-lime" />
+
+            <h4 className="text-xl font-bold text-text-white pt-4 border-t border-gray-800">Recent Runs ({historyTimeRange} Days)</h4>
+            <div className="space-y-3">
+                {RUN_HISTORY_MOCK.map((run, index) => (
+                    <div key={index} className="bg-card-dark p-4 rounded-xl flex justify-between items-center border border-gray-700 hover:bg-gray-800 transition cursor-pointer shadow-md active:scale-[0.99]">
+                        <div>
+                            <p className="text-lg font-semibold text-text-white">{run.distance}</p>
+                            <p className="text-xs text-text-gray">{run.date} | {run.duration}</p>
+                        </div>
+                        <div className="text-right">
+                            <p className="text-sm font-semibold text-accent-lime">View Route</p>
+                            <ChevronsRight className="inline h-4 w-4 text-text-gray ml-1" />
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+const StepsScreen = () => (
+    <div className="p-4 space-y-6">
+        <h3 className="text-2xl font-extrabold text-accent-lime">Step Counter</h3>
+        
+        <div className="bg-card-dark p-6 rounded-xl flex flex-col items-center shadow-lg border border-gray-800">
+            <h4 className="text-xl font-semibold mb-4 text-accent-lime">Today's Progress</h4>
+            <CircularProgress current={8120} max={10000} color="accent-lime" textSize="text-5xl" />
+            <p className="text-xs text-text-gray mt-4">Goal: 10,000 steps</p>
+        </div>
+
+        <h4 className="text-xl font-bold text-text-white pt-4 border-t border-gray-800">Step History</h4>
+        <HistoryCalendar activeDays={MONTHLY_CALENDAR_MOCK.filter(d => d % 3 !== 0)} color="accent-lime" />
+    </div>
+);
+
+const RunScreen = () => {
+    const [runNav, setRunNav] = useState({ view: 'tracker', historyTimeRange: 28 });
+
+    const renderRunContent = () => {
+        if (runNav.view === 'history') return <RunHistoryScreen historyTimeRange={runNav.historyTimeRange} setRunNav={setRunNav} />;
+        if (runNav.view === 'steps') return <StepsScreen />;
+        return <LiveTrackerScreen setRunNav={setRunNav} />; // Default
+    };
+
+    return (
+        <div className="h-full">
+            <Header title="Running & Steps" />
+            <div className="flex justify-around items-center bg-card-dark p-2 border-b border-gray-800 shadow-inner">
+                <button 
+                    onClick={() => setRunNav(prev => ({ ...prev, view: 'tracker' }))}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition active:scale-95 ${runNav.view === 'tracker' ? 'bg-accent-lime text-black-bg shadow-md' : 'text-text-gray'}`}
+                >
+                    <Zap className="inline h-4 w-4 mr-1" /> Tracker
+                </button>
+                <button 
+                    onClick={() => setRunNav(prev => ({ ...prev, view: 'steps' }))}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition active:scale-95 ${runNav.view === 'steps' ? 'bg-accent-lime text-black-bg shadow-md' : 'text-text-gray'}`}
+                >
+                    <Footprints className="inline h-4 w-4 mr-1" /> Steps
+                </button>
+                <button 
+                    onClick={() => setRunNav(prev => ({ ...prev, view: 'history' }))}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition active:scale-95 ${runNav.view === 'history' ? 'bg-accent-lime text-black-bg shadow-md' : 'text-text-gray'}`}
+                >
+                    <Clock className="inline h-4 w-4 mr-1" /> History
+                </button>
+            </div>
+            <main className="pb-4">{renderRunContent()}</main>
+        </div>
+    );
+};
+
+
+// --- FOOD SCANNER SECTION COMPONENTS (AMBER/BLACK) ---
+
+const ScanScreen = () => {
+    const [lastScan, setLastScan] = useState(true); // Mocking successful scan
+
+    const MacronutrientPieChart = () => (
+        <div className="relative h-20 w-20 rounded-full bg-gray-800 flex items-center justify-center border-2 border-accent-amber/50" 
+            title="P:10%, C:75%, F:15%"
+            style={{ 
+                // Mock Pie Chart: Protein (Red), Carbs (Sky), Fat (Amber)
+                backgroundImage: 'conic-gradient(#cc0000 0% 10%, #00bfff 10% 85%, #ffbf00 85% 100%)' 
+            }}>
+            <div className="absolute inset-1.5 bg-card-dark rounded-full"></div>
+            <p className="text-xs font-bold text-text-white">Macros</p>
+        </div>
+    );
+
+    return (
+        <div className="p-4 space-y-6">
+            <Header title="Food Scanner & Tracker" />
+
+            {/* Core Scanning Options */}
+            <div className="bg-card-dark p-4 rounded-xl shadow-2xl space-y-4 border border-gray-800">
+                <h3 className="text-xl font-bold text-text-white">Scan & Log</h3>
+                
+                {/* * AI SCANNER/CAMERA PLACEHOLDER */}
+                <div className="h-48 bg-black-bg rounded-xl flex flex-col items-center justify-center border-4 border-dashed border-accent-amber/50 relative" title="// Add Food Scanner API here">
+                    <Camera className="w-10 h-10 text-accent-amber mb-2 opacity-70" />
+                    <p className="text-accent-amber font-bold text-lg">AI Food Recognition Ready</p>
+                    <p className="text-xs text-text-gray mt-1">Point your camera at a meal or ingredient.</p>
+                </div>
+
+                {/* Scan/Manual Buttons */}
+                <div className="flex space-x-2">
+                    <button className="flex-1 flex items-center justify-center bg-accent-amber text-black-bg py-3 rounded-xl text-lg font-bold hover:opacity-90 transition active:scale-[0.98]">
+                        <Camera className="w-5 h-5 mr-2" /> Live Scan
+                    </button>
+                    <button className="flex-1 flex items-center justify-center bg-gray-800 text-text-white py-3 rounded-xl text-lg font-bold hover:bg-gray-700 transition active:scale-[0.98]">
+                        <Barcode className="w-5 h-5 mr-2" /> Barcode Scan
+                    </button>
+                </div>
+                <button className="w-full flex items-center justify-center bg-gray-800 text-text-white py-3 rounded-xl text-lg font-bold hover:bg-gray-700 transition active:scale-[0.98]">
+                    <BookOpen className="w-5 h-5 mr-2" /> Manual Entry
+                </button>
+            </div>
+
+            {/* Last Scan Results & Tracking */}
+            {lastScan && (
+                <div className="bg-card-dark p-4 rounded-xl shadow-lg border-l-4 border-accent-amber space-y-3">
+                    <div className="flex justify-between items-start">
+                        <h3 className="text-xl font-bold text-text-white">Last Scan: Chicken Salad (385 Cal)</h3>
+                        <p className="text-sm font-semibold text-text-gray">2 min ago</p>
+                    </div>
+
+                    <div className="flex justify-between items-center mb-4 border-b border-gray-800 pb-3">
+                        <p className="text-5xl font-extrabold text-accent-amber">385 <span className="text-sm text-text-gray">CAL</span></p>
+                        <MacronutrientPieChart />
+                    </div>
+
+                    <div className="space-y-1">
+                        <div className="flex justify-between text-text-white text-sm"><span className="font-semibold text-accent-red">Protein:</span> <span className="font-bold">10g (10%)</span></div>
+                        <div className="flex justify-between text-text-white text-sm"><span className="font-semibold text-accent-sky">Carbs:</span> <span className="font-bold">75g (75%)</span></div>
+                        <div className="flex justify-between text-text-white text-sm"><span className="font-semibold text-accent-amber">Fats:</span> <span className="font-bold">15g (15%)</span></div>
+                        <div className="flex justify-between text-text-gray text-xs pt-1"><span className="font-medium">Allergens:</span> <span className="font-medium text-lime-500">None detected.</span></div>
+                    </div>
+                    
+                    {/* Meal Logging */}
+                    <p className="text-md font-semibold text-text-white pt-2 border-t border-gray-800">Log to:</p>
+                    <div className="flex justify-between space-x-2">
+                        {['Breakfast', 'Lunch', 'Dinner', 'Snack'].map(meal => (
+                            <button key={meal} className="flex-1 bg-gray-800 text-text-white py-2 rounded-lg text-xs font-bold hover:bg-accent-amber hover:text-black-bg transition active:scale-95">
+                                {meal}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+
+// --- Home Screen (Connecting everything) ---
+
+const HomeScreen = ({ setActivePage }) => (
+    <div className="p-4 space-y-6">
+        <div className="flex justify-between items-center pb-2 border-b border-gray-800">
+            <h2 className="text-2xl font-extrabold text-text-white">Dashboard</h2>
+            <div className="text-sm font-semibold text-accent-red bg-accent-red/10 px-3 py-1 rounded-full border border-accent-red/30">
+                Active Goal
+            </div>
+        </div>
+
+        {/* Steps/Running Card - Links to Run section */}
+        <div 
+            className="bg-card-dark p-6 rounded-xl shadow-2xl flex flex-col items-center cursor-pointer border-l-4 border-accent-lime hover:border-accent-lime transition active:scale-[0.99]"
+            onClick={() => setActivePage('run')}
+        >
+            <h3 className="text-xl font-semibold mb-4 text-accent-lime flex items-center">
+                <Footprints className="h-5 w-5 mr-2" /> Today's Movement
+            </h3>
+            <CircularProgress current={7500} max={10000} color="accent-lime" />
+            <p className="mt-4 text-sm font-semibold text-text-gray">
+                7,500 Steps / 10,000 Goal
+            </p>
+        </div>
+
+        {/* Quick Access Grid - UPDATED to include WATER */}
+        <h3 className="text-xl font-bold text-text-white pt-4">Quick Access</h3>
+        <div className="grid grid-cols-2 gap-4">
+            {[
+                { name: 'Start Workout', icon: Dumbbell, color: 'accent-red', page: 'workout' },
+                { name: 'Track Water', icon: Droplet, color: 'accent-sky', page: 'water' },
+                { name: 'Log Meal', icon: Scan, color: 'accent-amber', page: 'scan' },
+                { name: 'Progress Charts', icon: TrendingUp, color: 'accent-lime', page: 'run' },
+            ].map(item => (
+                <div 
+                    key={item.name}
+                    onClick={() => setActivePage(item.page)}
+                    className={`p-4 bg-card-dark rounded-xl flex flex-col items-center cursor-pointer border-t-4 border-${item.color} shadow-lg hover:bg-gray-800 transition active:scale-[0.98]`}
+                >
+                    <item.icon className={`w-8 h-8 text-${item.color} mb-2`} />
+                    <p className="text-sm font-bold text-text-white text-center">{item.name}</p>
+                </div>
+            ))}
+        </div>
+
+    </div>
+);
+
+
+// --- Main Application Component ---
+const App = () => {
+    const [currentPage, setCurrentPage] = useState('home');
+
+    const navItems = [
+        { name: 'home', icon: Home, label: 'Home' },
+        { name: 'workout', icon: Dumbbell, label: 'Workout' },
+        { name: 'water', icon: Droplet, label: 'Water' }, // NEW
+        { name: 'run', icon: Zap, label: 'Run' },
+        { name: 'scan', icon: Scan, label: 'Food' },
+    ];
+
+    const renderPage = () => {
+        switch (currentPage) {
+            case 'home':
+                return <HomeScreen setActivePage={setCurrentPage} />;
+            case 'workout':
+                return <WorkoutScreen />;
+            case 'run':
+                return <RunScreen />;
+            case 'water':
+                return <WaterScreen />; // NEW
+            case 'scan':
+                return <ScanScreen />;
+            default:
+                return <HomeScreen setActivePage={setCurrentPage} />;
+        }
+    };
+
+    return (
+        <div className="min-h-screen bg-black-bg text-text-white font-sans max-w-lg mx-auto shadow-2xl">
+            
+            {/* Conditional Header for Home Screen */}
+            {currentPage === 'home' && (
+                <header className="sticky top-0 z-20 p-4 bg-black-bg/95 backdrop-blur-sm border-b border-gray-900 shadow-lg">
+                    <h1 className="text-3xl font-extrabold text-text-white text-center">fitbody</h1>
+                </header>
+            )}
+
+            {/* Main Content Area (Scrollable) */}
+            <main className="pb-20 overflow-y-auto">
+                {renderPage()}
+            </main>
+
+            {/* Floating Bottom Navigation Bar (Mobile Standard) */}
+            <nav className="fixed bottom-0 left-0 right-0 z-20 bg-card-dark/95 backdrop-blur-md border-t border-gray-900 max-w-lg mx-auto shadow-[0_-5px_20px_rgba(0,0,0,0.5)]">
+                <div className="flex justify-around items-center h-16">
+                    {navItems.map(item => {
+                        const Icon = item.icon;
+                        const isActive = currentPage === item.name;
+                        let activeColor = 'text-text-gray';
+                        
+                        if (isActive) {
+                            switch (item.name) {
+                                case 'workout': activeColor = 'text-accent-red'; break;
+                                case 'water': activeColor = 'text-accent-sky'; break; // NEW
+                                case 'run': activeColor = 'text-accent-lime'; break;
+                                case 'scan': activeColor = 'text-accent-amber'; break;
+                                default: activeColor = 'text-accent-lime';
+                            }
+                        }
+
+                        return (
+                            <button
+                                key={item.name}
+                                onClick={() => setCurrentPage(item.name)}
+                                className={`flex flex-col items-center p-1 transition ${activeColor} hover:text-white active:scale-95`}
+                            >
+                                <Icon className="h-6 w-6" />
+                                <span className="text-xs mt-1 font-semibold">{item.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </nav>
+        </div>
+    );
+};
+
+export default App;
